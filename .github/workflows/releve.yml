@@ -39,6 +39,13 @@ jobs:
           { echo "-- t=$(date +%s)"; sed -n '/^GetRichBZ.ventes/,$p' BlizzardData.lua; } > publier/ventes.lua
           cp -r blizzard_cache/ventes blizzard_cache/jours publier/blizzard_cache/
           cp blizzard_cache/releve.date blizzard_cache/dernier.txt publier/blizzard_cache/
+          # historique heure par heure sur 14 jours : « objet,moins cher,quantité », un fichier par publication Blizzard
+          mkdir -p blizzard_cache/heures
+          heure=$(sed -nE 's/^GetRichBZ = \{ time = ([0-9]+).*/\1/p' BlizzardData.lua)
+          sed -nE 's/^\[([0-9]+)\]="([0-9]+)\|([0-9]+)\|.*",$/\1,\2,\3/p' BlizzardData.lua | gzip -9 > "blizzard_cache/heures/$heure.csv.gz"
+          limite=$(( $(date +%s) - 14*86400 ))
+          for f in blizzard_cache/heures/*.csv.gz; do n=$(basename "$f" .csv.gz); if [ "$n" -lt "$limite" ]; then rm "$f"; fi; done
+          cp -r blizzard_cache/heures publier/blizzard_cache/
           if [ -f blizzard_cache/maisons.json ]; then cp blizzard_cache/maisons.json publier/blizzard_cache/; fi
           gzip -9 -c blizzard_cache/precedent.csv > publier/blizzard_cache/precedent.csv.gz
           cd publier
