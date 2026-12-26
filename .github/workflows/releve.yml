@@ -46,6 +46,9 @@ jobs:
           limite=$(( $(date +%s) - 14*86400 ))
           for f in blizzard_cache/heures/*.csv.gz; do n=$(basename "$f" .csv.gz); if [ "$n" -lt "$limite" ]; then rm "$f"; fi; done
           cp -r blizzard_cache/heures publier/blizzard_cache/
+          # veille « stock qui fond » : résumé par jour gardé 60 jours et liste dans veille.txt (un échec ne bloque pas le relevé)
+          python3 veille.py blizzard_cache publier/veille.txt || echo "::warning::veille en échec"
+          if [ -d blizzard_cache/veille ]; then cp -r blizzard_cache/veille publier/blizzard_cache/; fi
           if [ -f blizzard_cache/maisons.json ]; then cp blizzard_cache/maisons.json publier/blizzard_cache/; fi
           gzip -9 -c blizzard_cache/precedent.csv > publier/blizzard_cache/precedent.csv.gz
           cd publier
