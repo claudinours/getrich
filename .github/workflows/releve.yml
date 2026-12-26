@@ -1,0 +1,50 @@
+name: releve
+on:
+  schedule:
+    - cron: '23 * * * *'      # toutes les heures
+  workflow_dispatch:          # bouton « Run workflow »
+permissions:
+  contents: write
+concurrency:
+  group: releve
+jobs:
+  releve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reprendre le relevé précédent
+        run: |
+          if git ls-remote --exit-code origin refs/heads/donnees > /dev/null; then
+            git fetch --depth=1 origin donnees
+            git archive FETCH_HEAD | tar x
+            gunzip -f blizzard_cache/precedent.csv.gz
+          fi
+
+      - name: Lire l'HV chez Blizzard
+        shell: pwsh
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: ./releve.ps1
+
+      - name: Publier les données
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f BlizzardData.lua ]; then echo "Rien à publier."; exit 0; fi
+          mkdir -p publier/blizzard_cache
+          cp BlizzardData.lua publier/
+          { echo "-- t=$(date +%s)"; sed -n '/^GetRichBZ.ventes/,$p' BlizzardData.lua; } > publier/ventes.lua
+          cp -r blizzard_cache/ventes blizzard_cache/jours publier/blizzard_cache/
+          cp blizzard_cache/releve.date blizzard_cache/dernier.txt publier/blizzard_cache/
+          if [ -f blizzard_cache/maisons.json ]; then cp blizzard_cache/maisons.json publier/blizzard_cache/; fi
+          gzip -9 -c blizzard_cache/precedent.csv > publier/blizzard_cache/precedent.csv.gz
+          cd publier
+          git init -q
+          git checkout -q -b donnees
+          git add -A
+          git -c user.name=releve -c user.email=releve@users.noreply.github.com commit -qm "releve $(date -u '+%F %H:%M')"
+          # un seul commit, remplacé à chaque fois : le dépôt ne grossit pas
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" donnees
