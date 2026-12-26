@@ -58,7 +58,14 @@ function Lire($chemin, $acces) {
 # Comptées : quantité entamée, ou annonce disparue qui ne pouvait pas avoir expiré, parmi les moins chères,
 # et non remplacée par une nouvelle annonce du même objet, même quantité, au même prix ou moins cher (repost).
 # C'est un minimum : une vente d'annonce « court » ou « moyen » ne se distingue pas d'une expiration.
-function Estimer-Ventes($avant, $courant, $ecarts) {
+# prix arrondi à 3 chiffres, pour regrouper les ventes par palier
+function Arrondir-Prix([long]$p) {
+    if ($p -lt 1000) { return $p }
+    $pas = [long][Math]::Pow(10, [Math]::Floor([Math]::Log10($p)) - 2)
+    return [long]($p - $p % $pas)
+}
+
+function Estimer-Ventes($avant, $courant, $ecarts, $paliers) {
     $resteMini = @{ LONG = 2.0; VERY_LONG = 12.0; MEDIUM = 0.5; SHORT = 0.0 }   # heures garanties par tranche
     $vendus = @{}; $anciennes = @{}; $minAvant = @{}; $parties = @{}; $neuves = @{}
     foreach ($ligne in $avant) {
@@ -82,7 +89,10 @@ function Estimer-Ventes($avant, $courant, $ecarts) {
         $id = [long]$z[1]; $q = [long]$z[2]
         if ($courant.ContainsKey($k)) {
             $sorti = $q - [long]($courant[$k].Split(';')[2])
-            if ($sorti -gt 0) { $vendus[$id] = [long]$vendus[$id] + $sorti }
+            if ($sorti -gt 0) {
+                $vendus[$id] = [long]$vendus[$id] + $sorti
+                $pal = "$id;$(Arrondir-Prix ([long]$z[3]))"; $paliers[$pal] = [long]$paliers[$pal] + $sorti
+            }
         } elseif ([double]$resteMini[$z[4]] -gt $ecart -and [long]$z[3] -le $minAvant["$src$id"] * 1.05) {
             $g = $src + ';' + $z[1] + ';' + $z[2]
             if (-not $parties.ContainsKey($g)) { $parties[$g] = New-Object 'System.Collections.Generic.List[long]' }
@@ -97,6 +107,7 @@ function Estimer-Ventes($avant, $courant, $ecarts) {
         foreach ($prix in $p) {
             if ($j -lt $n.Length -and $n[$j] -le $prix * 1.05) { $j++; continue }   # reposté
             $vendus[$id] = [long]$vendus[$id] + $q
+            $pal = "$id;$(Arrondir-Prix $prix)"; $paliers[$pal] = [long]$paliers[$pal] + $q
         }
     }
     return $vendus
@@ -205,6 +216,7 @@ try {
     # --- ventes sûres depuis le relevé précédent, cumulées sur 7 jours ---
     # (une erreur ici ne doit jamais empêcher d'écrire les prix)
     $vendus = @{}; $blocVentes = @(); $fVentesJour = $null; $lignesVentes = $null
+    $paliers = @{}
     $fPrec = Join-Path $cache 'precedent.csv'
     try {
         $ventesDir = Join-Path $cache 'ventes'
@@ -215,11 +227,12 @@ try {
             $ecarts = @{ a = (Heures-Entre $d[0] $a.date); c = (Heures-Entre $d[1] $c.date) }
             $heures = [Math]::Max([double]$ecarts.a, [double]$ecarts.c)
             if ($heures -gt 2.5) { $heures = 0.0 }
-            $vendus = Estimer-Ventes ([IO.File]::ReadAllLines($fPrec)) $courant $ecarts
+            $vendus = Estimer-Ventes ([IO.File]::ReadAllLines($fPrec)) $courant $ecarts $paliers
         }
         $fVentesJour = Join-Path $ventesDir ((Get-Date).ToString('yyyy-MM-dd') + '.csv')
         $depuis = (Get-Date).AddDays(-6).ToString('yyyy-MM-dd')
         $total7 = @{}; $heures7 = 0.0; $duJour = @{}; $heuresJour = 0.0
+        $paliers7 = @{}; $paliersJour = @{}
         foreach ($f in @(Get-ChildItem -Path $ventesDir -Filter '*.csv' | Where-Object { $_.BaseName -ge $depuis })) {
             foreach ($ligne in [IO.File]::ReadAllLines($f.FullName)) {
                 $z = $ligne.Split(',')
@@ -229,6 +242,10 @@ try {
                 } elseif ($z[0] -match '^\d+$') {
                     $total7[[long]$z[0]] = [long]$total7[[long]$z[0]] + [long]$z[1]
                     if ($f.FullName -eq $fVentesJour) { $duJour[[long]$z[0]] = [long]$z[1] }
+                } elseif ($z[0] -eq 'p') {
+                    $pal = "$($z[1]);$($z[2])"
+                    $paliers7[$pal] = [long]$paliers7[$pal] + [long]$z[3]
+                    if ($f.FullName -eq $fVentesJour) { $paliersJour[$pal] = [long]$z[3] }
                 }
             }
         }
@@ -237,9 +254,22 @@ try {
         $lignesVentes = New-Object 'System.Collections.Generic.List[string]'
         $lignesVentes.Add('heures,' + $heuresJour.ToString('0.00', $inv))
         foreach ($id in $duJour.Keys) { $lignesVentes.Add("$id,$($duJour[$id])") }
+        foreach ($pal in $paliers.Keys) {
+            $paliers7[$pal] = [long]$paliers7[$pal] + $paliers[$pal]
+            $paliersJour[$pal] = [long]$paliersJour[$pal] + $paliers[$pal]
+        }
+        foreach ($pal in $paliersJour.Keys) { $lignesVentes.Add("p,$($pal.Replace(';', ',')),$($paliersJour[$pal])") }
         $blocVentes = New-Object 'System.Collections.Generic.List[string]'
         $blocVentes.Add('GetRichBZ.ventes = { heures = ' + $heures7.ToString('0.00', $inv) + ', data = {')
         foreach ($id in $total7.Keys) { $blocVentes.Add("[$id]=$($total7[$id]),") }
+        $blocVentes.Add('}, prix = {')
+        $parObjet = @{}
+        foreach ($pal in $paliers7.Keys) {
+            $z = $pal.Split(';'); $id = [long]$z[0]
+            if (-not $parObjet.ContainsKey($id)) { $parObjet[$id] = New-Object 'System.Collections.Generic.List[string]' }
+            $parObjet[$id].Add("$($z[1]):$($paliers7[$pal])")
+        }
+        foreach ($id in $parObjet.Keys) { $blocVentes.Add("[$id]=`"$($parObjet[$id] -join ';')`",") }
         $blocVentes.Add('} }')
         Get-ChildItem -Path $ventesDir -Filter '*.csv' | Where-Object { $_.BaseName -lt (Get-Date).AddDays(-30).ToString('yyyy-MM-dd') } | Remove-Item -Force
     } catch {
@@ -248,7 +278,7 @@ try {
     }
 
     # sur le PC : si GitHub a observé plus longtemps (il tourne même PC éteint), on prend ses ventes.
-    # Seules des lignes « [objet]=nombre » sont reprises, car l'addon exécute ce fichier.
+    # Seules des lignes « [objet]=nombre » ou « [objet]="prix:nombre;..." » sont reprises, car l'addon exécute ce fichier.
     if (-not $surGitHub) {
         try {
             $web = (Invoke-WebRequest -Uri $ventesGitHub -UseBasicParsing -TimeoutSec 30).Content
@@ -259,6 +289,8 @@ try {
                     $repris = New-Object 'System.Collections.Generic.List[string]'
                     $repris.Add('GetRichBZ.ventes = { heures = ' + $hWeb.ToString('0.00', $inv) + ', data = {')
                     foreach ($m in [regex]::Matches($web, '(?m)^\[(\d+)\]=(\d+),\r?$')) { $repris.Add("[$($m.Groups[1].Value)]=$($m.Groups[2].Value),") }
+                    $repris.Add('}, prix = {')
+                    foreach ($m in [regex]::Matches($web, '(?m)^\[(\d+)\]="(\d+:\d+(;\d+:\d+)*)",\r?$')) { $repris.Add("[$($m.Groups[1].Value)]=`"$($m.Groups[2].Value)`",") }
                     $repris.Add('} }')
                     $blocVentes = $repris
                 }
