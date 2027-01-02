@@ -1,0 +1,28 @@
+Veille « stock qui fond, prix encore calme » - relevé du 2027-01-02 15:16 UTC
+Jours complets en mémoire : 7 (il en faut 3 pour signaler, 6 pour juger)
+
+SIGNAUX DU MOMENT (objet;prix en po;prix habituel en po;stock en % de l habituel;ventes sûres par jour) : 20
+274048;1.45;1.69;15;56
+12418;1.72;1.80;16;9
+20755;2.45;2.33;30;5
+14136;48.04;45.87;30;8
+16703;2.38;2.18;31;40
+14657;0.99;1.04;32;18
+16716;2.09;2.17;32;54
+10027;0.98;1.02;32;77
+250351;0.97;1.07;33;1173
+15071;2.00;2.26;34;20
+22393;1.48;1.48;35;39
+250545;1.11;1.10;36;15
+8302;1.66;1.69;36;23
+8294;1.67;1.70;36;19
+279450;15.64;16.58;37;22
+7946;2.51;2.60;37;16
+279271;20.00;21.55;38;8
+14128;2.01;2.04;38;15
+7945;2.56;2.70;38;52
+18357;23.00;27.00;38;6
+
+BILAN DES JOURS PASSÉS (3 jours après)
+stock qui fond : 0 cas, hausse de 20 % ou plus -, achat gagnant -
+témoin (autres objets au prix calme) : 0 cas, hausse de 20 % ou plus -, achat gagnant -
